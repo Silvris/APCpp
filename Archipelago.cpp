@@ -886,7 +886,12 @@ bool parse_response(std::string msg, std::string &request) {
                 AP_GetServerDataRequest* target = map_server_data[itr];
                 switch (target->type) {
                     case AP_DataType::Int:
-                        *((BigInt::bigint*)target->value) = BigInt::bigint(writer.write(root[i]["keys"][itr]));
+                        if (root[i]["keys"][itr].isNull()) {
+                            *((BigInt::bigint*)target->value) = BigInt::bigint(0);
+                        }
+                        else {
+                            *((BigInt::bigint*)target->value) = BigInt::bigint(writer.write(root[i]["keys"][itr]));
+                        }
                         break;
                     case AP_DataType::Double:
                         *((double*)target->value) = root[i]["keys"][itr].asDouble();
