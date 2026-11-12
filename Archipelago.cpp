@@ -131,6 +131,11 @@ void cacheDataPkgs(Json::Value& serverPkgs);
 Json::Value getDataPkgRequest(void);
 // PRIV Func Declarations End
 
+// Thread Safety
+std::mutex server_data;
+std::mutex json_writer;
+// End
+
 void AP_Init(const char* ip, const char* game, const char* player_name, const char* passwd) {
     multiworld = true;
     
@@ -564,7 +569,8 @@ int AP_GetPlayerTeam() {
 
 void AP_BulkSetServerData(AP_SetServerDataRequest* request) {
     request->status = AP_RequestStatus::Pending;
-
+    std::unique_lock<std::mutex> server_lock(server_data, std::defer_lock);
+    while (!server_lock.try_lock()) {} // wait if we can't get the lock
     Json::Value req_t;
     req_t["cmd"] = "Set";
     req_t["key"] = request->key;
@@ -612,6 +618,8 @@ void AP_BulkSetServerData(AP_SetServerDataRequest* request) {
 }
 
 void AP_CommitServerData() {
+    std::unique_lock<std::mutex> server_lock(server_data, std::defer_lock);
+    while (!server_lock.try_lock()) {} // wait if we can't get the lock
     Json::Value req = Json::arrayValue;
     while (!queue_server_data.empty()) {
         std::pair<Json::Value, AP_RequestStatus*> request = queue_server_data.front();
@@ -639,6 +647,7 @@ void AP_SetNotify(std::map<std::string,AP_DataType> keylist, bool requestCurrent
     Json::Value req_t;
     req_t["cmd"] = "SetNotify";
 
+    BigInt::bigint big_zero(0);
     std::string zero = "0";
     std::string emptyJson = "{}";
 
@@ -658,6 +667,9 @@ void AP_SetNotify(std::map<std::string,AP_DataType> keylist, bool requestCurrent
             setDefaultRequest.want_reply = true;
             switch (keytypepair.second) {
                 case AP_DataType::Int:
+                    setDefaultRequest.operations = { {"default", (void*)&big_zero} };
+                    setDefaultRequest.default_value = (void*) &big_zero;
+                    break;
                 case AP_DataType::Double:
                     setDefaultRequest.operations = {{"default", &zero}};
                     setDefaultRequest.default_value = &zero;
@@ -671,9 +683,11 @@ void AP_SetNotify(std::map<std::string,AP_DataType> keylist, bool requestCurrent
             requests.push_back(setDefaultRequest);
         }
     }
-
+    std::unique_lock<std::mutex> server_lock(server_data, std::defer_lock);
+    while (!server_lock.try_lock()) {} // wait if we can't get the lock
     AP_RequestStatus requestStatus;
     queue_server_data.push({req_t, &requestStatus});
+    server_lock.unlock(); // manual unlock to let the rest of these requests go through
 
     for (AP_SetServerDataRequest& request : requests)
         AP_BulkSetServerData(&request);
@@ -689,7 +703,8 @@ void AP_SetNotify(std::string key, AP_DataType type, bool requestCurrentValue) {
 
 void AP_BulkGetServerData(AP_GetServerDataRequest* request) {
     request->status = AP_RequestStatus::Pending;
-
+    std::unique_lock<std::mutex> server_lock(server_data, std::defer_lock);
+    while (!server_lock.try_lock()) {} // wait if we can't get the lock
     if (map_server_data.find(request->key) != map_server_data.end()) return;
 
     map_server_data[request->key] = request;
@@ -1125,6 +1140,8 @@ bool parse_response(std::string msg, std::string &request) {
 }
 
 void APSend(std::string req) {
+    std::unique_lock<std::mutex> json_lock(json_writer, std::defer_lock);
+    while (!json_lock.try_lock()) {} // wait if we can't get the lock
     if (webSocket.getReadyState() != ix::ReadyState::Open) {
         logfunc("AP: Not Connected. Send will fail.");
         return;
