@@ -219,6 +219,8 @@ void AP_Init(const char* filename) {
 }
 
 void AP_Start() {
+    std::unique_lock<std::mutex> server_lock(server_data, std::defer_lock);
+    while (!server_lock.try_lock()) {} // wait if we can't get the lock
     init = true;
     writer.omitEndingLineFeed();
     if (multiworld) {
@@ -326,6 +328,8 @@ void AP_SendItem(int64_t idx) {
     AP_SendItem(std::set<int64_t>{ idx });
 }
 void AP_SendItem(std::set<int64_t> const& locations) {
+    std::unique_lock<std::mutex> server_lock(server_data, std::defer_lock);
+    while (!server_lock.try_lock()) {} // wait if we can't get the lock
     for (int64_t idx : locations) {
         logfunc("AP: Checked '" + getLocationName(ap_game, idx) + "'.");
     }
@@ -379,6 +383,8 @@ void AP_SendItem(std::set<int64_t> const& locations) {
 }
 
 void AP_SendLocationScouts(std::set<int64_t> const& locations, int create_as_hint) {
+    std::unique_lock<std::mutex> server_lock(server_data, std::defer_lock);
+    while (!server_lock.try_lock()) {} // wait if we can't get the lock
     if (multiworld) {
         Json::Value req_t;
         req_t[0]["cmd"] = "LocationScouts";
@@ -409,6 +415,8 @@ void AP_UpdateTags(std::vector<std::string> const& tags)
     ap_connect_tags = tags; // for initial Connect
     if (!auth) return;
     if (!multiworld) return;
+    std::unique_lock<std::mutex> server_lock(server_data, std::defer_lock);
+    while (!server_lock.try_lock()) {} // wait if we can't get the lock
     Json::Value req_t;
     req_t[0]["cmd"] = "ConnectUpdate";
     req_t[0]["tags"] = Json::arrayValue;
@@ -420,6 +428,8 @@ void AP_UpdateTags(std::vector<std::string> const& tags)
 
 void AP_StoryComplete() {
     if (!multiworld) return;
+    std::unique_lock<std::mutex> server_lock(server_data, std::defer_lock);
+    while (!server_lock.try_lock()) {} // wait if we can't get the lock
     Json::Value req_t;
     req_t[0]["cmd"] = "StatusUpdate";
     req_t[0]["status"] = 30; //CLIENT_GOAL
@@ -428,6 +438,8 @@ void AP_StoryComplete() {
 
 void AP_DeathLinkSend(const std::string &cause) {
     if (!enable_deathlink || !multiworld) return;
+    std::unique_lock<std::mutex> server_lock(server_data, std::defer_lock);
+    while (!server_lock.try_lock()) {} // wait if we can't get the lock
     if (cur_deathlink_amnesty > 0) {
         cur_deathlink_amnesty--;
         return;
@@ -528,6 +540,8 @@ void AP_ClearLatestMessage() {
 }
 
 void AP_Say(std::string text) {
+    std::unique_lock<std::mutex> server_lock(server_data, std::defer_lock);
+    while (!server_lock.try_lock()) {} // wait if we can't get the lock
     Json::Value req_t;
     req_t[0]["cmd"] = "Say";
     req_t[0]["text"] = text;
@@ -644,6 +658,8 @@ void AP_RegisterSetReplyCallback(std::function<void(AP_SetReply)> f_setreply) {
 }
 
 void AP_SetNotify(std::map<std::string,AP_DataType> keylist, bool requestCurrentValue) {
+    std::unique_lock<std::mutex> server_lock(server_data, std::defer_lock);
+    while (!server_lock.try_lock()) {} // wait if we can't get the lock
     Json::Value req_t;
     req_t["cmd"] = "SetNotify";
 
@@ -683,8 +699,7 @@ void AP_SetNotify(std::map<std::string,AP_DataType> keylist, bool requestCurrent
             requests.push_back(setDefaultRequest);
         }
     }
-    std::unique_lock<std::mutex> server_lock(server_data, std::defer_lock);
-    while (!server_lock.try_lock()) {} // wait if we can't get the lock
+
     AP_RequestStatus requestStatus;
     queue_server_data.push({req_t, &requestStatus});
     server_lock.unlock(); // manual unlock to let the rest of these requests go through
@@ -726,6 +741,8 @@ std::string AP_GetPrivateServerDataPrefix() {
 }
 
 void AP_SendBounce(AP_Bounce bounce) {
+    std::unique_lock<std::mutex> server_lock(server_data, std::defer_lock);
+    while (!server_lock.try_lock()) {} // wait if we can't get the lock
     Json::Value req_t;
     req_t[0]["cmd"] = "Bounce";
 
@@ -759,6 +776,8 @@ void AP_Init_Generic() {
 }
 
 bool parse_response(std::string msg, std::string &request) {
+    std::unique_lock<std::mutex> server_lock(server_data, std::defer_lock);
+    while (!server_lock.try_lock()) {} // wait if we can't get the lock
     Json::Value root;
     reader.parse(msg, root);
     for (unsigned int i = 0; i < root.size(); i++) {
@@ -838,10 +857,12 @@ bool parse_response(std::string msg, std::string &request) {
                 std::map<std::string,AP_DataType> giftMotherBoxKeys;
                 for (int team : teams_set)
                     giftMotherBoxKeys.emplace("GiftBoxes;" + std::to_string(team), AP_DataType::Raw); 
+                server_lock.unlock();
                 AP_SetNotify(giftMotherBoxKeys, true);
                 AP_SetNotify("GiftBox;" + std::to_string(ap_player_team) + ";" + std::to_string(ap_player_id), AP_DataType::Raw, true);
+                while (!server_lock.try_lock()) {} // wait if we can't get the lock
             }
-
+            server_lock.unlock();
             if ((root[i]["slot_data"].get("death_link", false).asBool() || root[i]["slot_data"].get("DeathLink", false).asBool()) && deathlinksupported) enable_deathlink = true;
             if (root[i]["slot_data"]["death_link_amnesty"] != Json::nullValue)
                 deathlink_amnesty = root[i]["slot_data"].get("death_link_amnesty", 0).asInt();
@@ -871,6 +892,7 @@ bool parse_response(std::string msg, std::string &request) {
             resync_serverdata_request.type = AP_DataType::Int;
             AP_GetServerData(&resync_serverdata_request);
 
+            while (!server_lock.try_lock()) {} // wait if we can't get the lock
             Json::Value req_t = Json::arrayValue;
             if (enable_deathlink && deathlinksupported) {
                 Json::Value setdeathlink;
@@ -886,13 +908,17 @@ bool parse_response(std::string msg, std::string &request) {
             }
 
             // getDataPkgRequest returns either a Sync or GetDataPackage packet
+            server_lock.unlock();
             req_t.append(getDataPkgRequest());
+            while (!server_lock.try_lock()) {} // wait if we can't get the lock
             request = writer.write(req_t);
             return true;
         } else if (cmd == "DataPackage") {
+            server_lock.unlock();
             cacheDataPkgs(root[i]["data"]);
             Json::Value req_t = Json::arrayValue;
             req_t.append(getDataPkgRequest());
+            while (!server_lock.try_lock()) {} // wait if we can't get the lock
             request = writer.write(req_t);
             return true;
         } else if (cmd == "Retrieved") {
@@ -967,12 +993,14 @@ bool parse_response(std::string msg, std::string &request) {
             if (printType == "ItemSend" || printType == "ItemCheat") {
                 // Filter out itemrecv messages, which would otherwise be duplicated from the itemrecv callback
                 if (getPlayer(0, root[i]["receiving"].asInt()).alias == getPlayer(0, ap_player_id).alias) continue;
+                AP_NetworkPlayer send_player = getPlayer(0, root[i]["item"]["player"].asInt());
                 AP_NetworkPlayer recv_player = getPlayer(0, root[i]["receiving"].asInt());
                 AP_ItemSendMessage* msg = new AP_ItemSendMessage;
                 msg->type = AP_MessageType::ItemSend;
                 msg->item = getItemName(recv_player.game, root[i]["item"]["item"].asInt64());
                 msg->recvPlayer = recv_player.alias;
                 msg->sendPlayer = getPlayer(0,root[i]["item"]["player"].asInt()).alias;
+                msg->location = getLocationName(send_player.game, root[i]["item"]["location"].asInt64());
                 msg->text = msg->item + std::string(" was sent to ") + msg->recvPlayer;
                 msg->item_flags = root[i]["item"]["flags"].asUInt();
                 msg->is_sender = (getPlayer(0, root[i]["item"]["player"].asInt()).alias == getPlayer(0, ap_player_id).alias);
@@ -988,6 +1016,7 @@ bool parse_response(std::string msg, std::string &request) {
                 msg->location = getLocationName(send_player.game, root[i]["item"]["location"].asInt64());
                 msg->checked = root[i]["found"].asBool();
                 msg->item_flags = root[i]["item"]["flags"].asUInt();
+                msg->isSender = root[i]["item"]["player"].asInt() == ap_player_id;
                 msg->text = std::string("Item ") + msg->item + std::string(" from ") + msg->sendPlayer + std::string(" to ") + msg->recvPlayer + std::string(" at ") + msg->location + std::string((msg->checked ? " (Checked)" : " (Unchecked)"));
                 messageQueue.push_back(msg);
             } else if (printType == "Countdown") {
@@ -1057,6 +1086,7 @@ bool parse_response(std::string msg, std::string &request) {
                     AP_NetworkPlayer sender = getPlayer(0, root[i]["items"][j]["player"].asInt());
                     msg->type = AP_MessageType::ItemRecv;
                     msg->item = getItemName(ap_game, item_id);
+                    msg->location = getLocationName(sender.game, root[i]["items"][j]["location"].asInt64());
                     msg->sendPlayer = sender.alias;
                     msg->text = std::string("Received ") + msg->item + std::string(" from ") + msg->sendPlayer;
                     msg->item_flags = root[i]["items"][j]["flags"].asUInt();
@@ -1075,6 +1105,7 @@ bool parse_response(std::string msg, std::string &request) {
             request.default_value = 0;
             request.type = AP_DataType::Int;
             request.want_reply = false;
+            server_lock.unlock();
             AP_SetServerData(&request);
         } else if (cmd == "RoomUpdate") {
             //Sync checks with server
@@ -1150,6 +1181,8 @@ void APSend(std::string req) {
 }
 
 void WriteFileJSON(Json::Value val, std::string path) {
+    std::unique_lock<std::mutex> server_lock(server_data, std::defer_lock);
+    while (!server_lock.try_lock()) {} // wait if we can't get the lock
     std::ofstream out;
     out.open(path);
     out.seekp(0);
@@ -1208,6 +1241,8 @@ void cacheDataPkgs(Json::Value& serverPkgs) {
 }
 
 Json::Value getDataPkgRequest(void) {
+    std::unique_lock<std::mutex> server_lock(server_data, std::defer_lock);
+    while (!server_lock.try_lock()) {} // wait if we can't get the lock
     Json::Value server_req;
 
     if (datapkg_outdated_games.empty()) {
