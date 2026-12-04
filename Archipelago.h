@@ -120,6 +120,7 @@ struct AP_ItemRecvMessage : AP_Message {
     std::string sendPlayer;
     std::string location;
     uint32_t item_flags;
+    bool is_sender;
 };
 
 struct AP_HintMessage : AP_Message {

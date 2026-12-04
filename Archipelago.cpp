@@ -1087,7 +1087,16 @@ bool parse_response(std::string msg, std::string &request) {
                     AP_NetworkPlayer sender = getPlayer(0, root[i]["items"][j]["player"].asInt());
                     msg->type = AP_MessageType::ItemRecv;
                     msg->item = getItemName(ap_game, item_id);
-                    msg->location = getLocationName(sender.game, root[i]["items"][j]["location"].asInt64());
+                    int location_id = root[i]["items"][j]["location"].asInt64();
+                    if (location_id == -2) {
+                        msg->location = "Start Inventory";
+                    }
+                    else if (location_id == -1) {
+                        msg->location = "Item Cheat";
+                    }
+                    else {
+                        msg->location = getLocationName(sender.game, root[i]["items"][j]["location"].asInt64());
+                    }
                     msg->sendPlayer = sender.alias;
                     msg->text = std::string("Received ") + msg->item + std::string(" from ") + msg->sendPlayer;
                     msg->item_flags = root[i]["items"][j]["flags"].asUInt();
