@@ -465,6 +465,7 @@ void AP_DeathLinkSend(const std::string &cause) {
     b.slots = nullptr;
     std::vector<std::string> tags = {std::string("DeathLink")};
     b.tags = &tags;
+    server_lock.unlock();
     AP_SendBounce(b);
     last_deathlink = v["time"].asUInt64();
 }
